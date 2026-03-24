@@ -1,0 +1,26 @@
+{
+  "keywords": [
+    "AI 트렌드",
+    "ChatGPT",
+    "LLM",
+    "스타트업",
+    "클로드"
+  ],
+  "settings": {
+    "max_per_keyword": 20,
+    "min_likes": 10,
+    "min_retweets": 3,
+    "hours_back": 24,
+    "lang_filter": "",
+    "exclude_terms": []
+  },
+  "_comments": {
+    "keywords": "검색할 키워드 목록. 한국어/영어 모두 지원",
+    "max_per_keyword": "키워드당 최대 수집 게시글 수 (API 제한: 최대 100)",
+    "min_likes": "수집 대상 최소 좋아요 수 (0이면 필터 없음)",
+    "min_retweets": "수집 대상 최소 리트윗 수 (0이면 필터 없음)",
+    "hours_back": "최근 N시간 내 게시글만 검색 (최대 168시간 = 7일, API v2 free tier 제한)",
+    "lang_filter": "언어 필터: 'ko', 'en', 'ja' 등. 빈 문자열이면 모든 언어",
+    "exclude_terms": "제외할 단어 목록 (스팸, 광고 등)"
+  }
+}
