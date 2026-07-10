@@ -117,6 +117,7 @@ def load_messages(input_path: Path, tz: ZoneInfo) -> list:
                     "local_ts": local_ts,
                     "chars": len(text),
                     "tokens": estimate_tokens(text),
+                    "has_content": bool(text.strip()),
                 }
             )
     records.sort(key=lambda r: r["ts"])
@@ -180,13 +181,24 @@ def summarize(records: list) -> dict:
         "assistant_messages": 0,
         "human_tokens": 0,
         "assistant_tokens": 0,
+        "human_messages_with_content": 0,
+        "assistant_messages_with_content": 0,
     }
     convs = set()
     for r in records:
         total[f"{r['sender']}_messages"] += 1
         total[f"{r['sender']}_tokens"] += r["tokens"]
+        if r["has_content"]:
+            total[f"{r['sender']}_messages_with_content"] += 1
         if r["conversation"]:
             convs.add(r["conversation"])
+
+    empty_messages = (
+        total["human_messages"]
+        + total["assistant_messages"]
+        - total["human_messages_with_content"]
+        - total["assistant_messages_with_content"]
+    )
 
     first = records[0]["local_ts"].isoformat() if records else None
     last = records[-1]["local_ts"].isoformat() if records else None
@@ -194,6 +206,9 @@ def summarize(records: list) -> dict:
         "total_messages": total["human_messages"] + total["assistant_messages"],
         "human_messages": total["human_messages"],
         "assistant_messages": total["assistant_messages"],
+        "human_messages_with_content": total["human_messages_with_content"],
+        "assistant_messages_with_content": total["assistant_messages_with_content"],
+        "empty_messages": empty_messages,
         "total_tokens": total["human_tokens"] + total["assistant_tokens"],
         "human_tokens": total["human_tokens"],
         "assistant_tokens": total["assistant_tokens"],
@@ -232,6 +247,14 @@ def _print_table(report: dict) -> None:
         f"토큰(추정): 총 {s['total_tokens']:,} "
         f"(나 {s['human_tokens']:,} / Claude {s['assistant_tokens']:,})"
     )
+    if s["empty_messages"]:
+        print(
+            f"내용 없는 메시지: {s['empty_messages']:,}개 "
+            "(평균 계산에서 제외됨)"
+        )
+    if s["human_messages_with_content"]:
+        avg = round(s["human_tokens"] / s["human_messages_with_content"])
+        print(f"내 평균 토큰/메시지: {avg:,} (내용 있는 메시지 기준)")
     print(f"\n=== 기간별({report['period']}) ===")
     print(f"{'기간':<12}{'메시지':>10}{'토큰(추정)':>14}{'대화':>8}")
     for row in report["series"]:

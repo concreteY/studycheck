@@ -74,6 +74,7 @@
 
     <div id="content" style="display:none">
       <div class="tiles" id="tiles"></div>
+      <p class="note" id="emptyNote" style="display:none; margin: -16px 0 20px;"></p>
 
       <div class="card">
         <h2>기간별 메시지 수</h2>
@@ -104,18 +105,29 @@
     let msgChart, tokChart, current = "day";
 
     function tiles(s) {
+      const avgDenom = s.human_messages_with_content;
+      const avg = avgDenom ? Math.round(s.human_tokens / avgDenom) : 0;
       const rows = [
         ["총 메시지", nf.format(s.total_messages),
           `나 ${nf.format(s.human_messages)} · Claude ${nf.format(s.assistant_messages)}`],
         ["총 토큰 (추정)", nf.format(s.total_tokens),
           `나 ${nf.format(s.human_tokens)} · Claude ${nf.format(s.assistant_tokens)}`],
         ["대화 수", nf.format(s.conversations), ""],
-        ["내 평균 토큰/메시지",
-          s.human_messages ? nf.format(Math.round(s.human_tokens / s.human_messages)) : "0", ""],
+        ["내 평균 토큰/메시지", nf.format(avg),
+          `내용 있는 메시지 ${nf.format(avgDenom)}개 기준`],
       ];
       document.getElementById("tiles").innerHTML = rows.map(([l, v, sub]) => `
         <div class="tile"><div class="label">${l}</div>
         <div class="value">${v}${sub ? ` <small>${sub}</small>` : ""}</div></div>`).join("");
+
+      const noteEl = document.getElementById("emptyNote");
+      if (s.empty_messages) {
+        noteEl.style.display = "block";
+        noteEl.textContent =
+          `※ 내용 없는(비어있는) 메시지 ${nf.format(s.empty_messages)}개는 위 평균 계산에서 제외했습니다.`;
+      } else {
+        noteEl.style.display = "none";
+      }
     }
 
     function stacked(canvas, labels, human, claude, prev) {
