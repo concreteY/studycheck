@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claude.ai 사용량 모니터</title>
+  <script src="/static/chart.umd.js"></script>
+  <style>
+    :root {
+      --surface: #fcfcfb; --card: #ffffff; --border: #e7e6e2;
+      --ink: #0b0b0b; --muted: #52514e;
+      --s-human: #2a78d6; --s-claude: #1baf7a;
+      --grid: #ececea;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #141413; --card: #1f1f1d; --border: #33322e;
+        --ink: #f5f4ef; --muted: #b7b6ad;
+        --s-human: #3987e5; --s-claude: #199e70;
+        --grid: #2a2a27;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--surface); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { display: flex; flex-wrap: wrap; align-items: baseline;
+      justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); font-size: 13px; margin: 2px 0 24px; }
+    .controls { display: flex; gap: 6px; margin-bottom: 24px; flex-wrap: wrap; }
+    .controls button {
+      font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted);
+      cursor: pointer; transition: .15s;
+    }
+    .controls button.active { background: var(--s-human); border-color: var(--s-human); color: #fff; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px; margin-bottom: 28px; }
+    .tile { background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 18px; }
+    .tile .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .tile .value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+    .tile .value small { font-size: 13px; font-weight: 400; color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    .card h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
+    .chart-box { position: relative; height: 300px; }
+    .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted);
+      margin-top: 12px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .msg { padding: 40px; text-align: center; color: var(--muted); }
+    a { color: var(--s-human); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Claude.ai 사용량 모니터</h1>
+    </header>
+    <p class="sub" id="range">데이터를 불러오는 중…</p>
+
+    <div class="controls" id="periods">
+      <button data-p="day" class="active">일별</button>
+      <button data-p="week">주별</button>
+      <button data-p="month">월별</button>
+    </div>
+
+    <div id="content" style="display:none">
+      <div class="tiles" id="tiles"></div>
+
+      <div class="card">
+        <h2>기간별 메시지 수</h2>
+        <div class="chart-box"><canvas id="msgChart"></canvas></div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--s-human)"></i>나</span>
+          <span><i class="dot" style="background:var(--s-claude)"></i>Claude</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>기간별 토큰 사용량 (추정)</h2>
+        <div class="chart-box"><canvas id="tokChart"></canvas></div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--s-human)"></i>나</span>
+          <span><i class="dot" style="background:var(--s-claude)"></i>Claude</span>
+        </div>
+        <p class="note">※ 토큰 수는 로컬 추정치입니다 (공식 tokenizer 아님).</p>
+      </div>
+    </div>
+
+    <div class="msg" id="error" style="display:none"></div>
+  </div>
+
+  <script>
+    const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+    const nf = new Intl.NumberFormat("ko-KR");
+    let msgChart, tokChart, current = "day";
+
+    function tiles(s) {
+      const rows = [
+        ["총 메시지", nf.format(s.total_messages),
+          `나 ${nf.format(s.human_messages)} · Claude ${nf.format(s.assistant_messages)}`],
+        ["총 토큰 (추정)", nf.format(s.total_tokens),
+          `나 ${nf.format(s.human_tokens)} · Claude ${nf.format(s.assistant_tokens)}`],
+        ["대화 수", nf.format(s.conversations), ""],
+        ["내 평균 토큰/메시지",
+          s.human_messages ? nf.format(Math.round(s.human_tokens / s.human_messages)) : "0", ""],
+      ];
+      document.getElementById("tiles").innerHTML = rows.map(([l, v, sub]) => `
+        <div class="tile"><div class="label">${l}</div>
+        <div class="value">${v}${sub ? ` <small>${sub}</small>` : ""}</div></div>`).join("");
+    }
+
+    function stacked(canvas, labels, human, claude, prev) {
+      const ink = css("--ink"), muted = css("--muted"), grid = css("--grid");
+      const cfg = {
+        type: "bar",
+        data: { labels, datasets: [
+          { label: "나", data: human, backgroundColor: css("--s-human"),
+            borderRadius: 4, borderSkipped: false, stack: "a" },
+          { label: "Claude", data: claude, backgroundColor: css("--s-claude"),
+            borderRadius: 4, borderSkipped: false, stack: "a" },
+        ]},
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                footer: (items) => "합계: " + nf.format(items.reduce((a, i) => a + i.parsed.y, 0)),
+                label: (i) => `${i.dataset.label}: ${nf.format(i.parsed.y)}`,
+              },
+            },
+          },
+          scales: {
+            x: { stacked: true, grid: { display: false }, ticks: { color: muted } },
+            y: { stacked: true, grid: { color: grid }, border: { display: false },
+              ticks: { color: muted, callback: (v) => nf.format(v) } },
+          },
+        },
+      };
+      if (prev) { prev.data = cfg.data; prev.options = cfg.options; prev.update(); return prev; }
+      return new Chart(canvas, cfg);
+    }
+
+    async function load(period) {
+      current = period;
+      document.querySelectorAll("#periods button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.p === period));
+      let data;
+      try {
+        const res = await fetch(`/api/stats?period=${period}`);
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "불러오기 실패");
+      } catch (e) {
+        document.getElementById("content").style.display = "none";
+        const err = document.getElementById("error");
+        err.style.display = "block";
+        err.innerHTML = `데이터를 불러올 수 없습니다: ${e.message}<br><br>
+          claude.ai → Settings → Privacy → <b>Export data</b> 로 받은
+          <code>conversations.json</code> 을 <code>data/</code> 폴더에 넣어주세요.`;
+        document.getElementById("range").textContent = "";
+        return;
+      }
+      document.getElementById("error").style.display = "none";
+      document.getElementById("content").style.display = "block";
+
+      const s = data.summary;
+      if (!s.total_messages) {
+        document.getElementById("range").textContent = "메시지가 없습니다.";
+      } else {
+        const fmt = (t) => t ? t.slice(0, 10) : "?";
+        document.getElementById("range").textContent =
+          `${fmt(s.first_message)} ~ ${fmt(s.last_message)} · ${data.timezone}`;
+      }
+      tiles(s);
+
+      const labels = data.series.map((r) => r.period);
+      msgChart = stacked(document.getElementById("msgChart"), labels,
+        data.series.map((r) => r.human_messages),
+        data.series.map((r) => r.assistant_messages), msgChart);
+      tokChart = stacked(document.getElementById("tokChart"), labels,
+        data.series.map((r) => r.human_tokens),
+        data.series.map((r) => r.assistant_tokens), tokChart);
+    }
+
+    document.getElementById("periods").addEventListener("click", (e) => {
+      if (e.target.dataset.p) load(e.target.dataset.p);
+    });
+    load("day");
+  </script>
+</body>
+</html>
